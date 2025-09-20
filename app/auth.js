@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, ScrollView, Alert, KeyboardAvoidingView, Platform, Image, Modal } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Eye, EyeOff, Mail, Lock, User, Phone, MapPin, CircleCheck as CheckCircle } from 'lucide-react-native';
-import { signIn, signUp, sendVerificationEmail, getUserProfile, resetPassword } from '../lib/supabase';
+import { signIn, signUp, sendVerificationEmail, getUserProfile, resetPassword, getAreas, getDepartments } from '../lib/supabase';
 import { showSuccessToast, showErrorToast, showInfoToast } from '../components/Toast';
 
 export default function AuthScreen() {
@@ -15,6 +15,9 @@ export default function AuthScreen() {
   const [showForgotPassword, setShowForgotPassword] = useState(false);
   const [resetEmail, setResetEmail] = useState('');
   const [resetLoading, setResetLoading] = useState(false);
+  const [areas, setAreas] = useState([]);
+  const [departments, setDepartments] = useState([]);
+  const [loadingLocations, setLoadingLocations] = useState(false);
   const [formData, setFormData] = useState({
     firstName: '',
     lastName: '',
@@ -27,6 +30,8 @@ export default function AuthScreen() {
     password: '',
     confirmPassword: '',
     userType: 'user',
+    selectedArea: '',
+    selectedDepartment: '',
   });
   const router = useRouter();
 
@@ -38,6 +43,28 @@ export default function AuthScreen() {
     { id: 'tender', label: 'Contractor', icon: '🏗️', color: '#F59E0B', description: 'Bid on municipal projects and tenders' },
   ];
 
+  useEffect(() => {
+    if (!isLogin && (formData.userType === 'area_super_admin' || formData.userType === 'department_admin')) {
+      loadLocationData();
+    }
+  }, [formData.userType, isLogin]);
+
+  const loadLocationData = async () => {
+    try {
+      setLoadingLocations(true);
+      const [areasResult, departmentsResult] = await Promise.all([
+        getAreas(),
+        getDepartments()
+      ]);
+      
+      if (areasResult.data) setAreas(areasResult.data);
+      if (departmentsResult.data) setDepartments(departmentsResult.data);
+    } catch (error) {
+      console.error('Error loading location data:', error);
+    } finally {
+      setLoadingLocations(false);
+    }
+  };
   const handleAuthButtonPress = async () => {
     // Prevent double submission
     if (loading) return;
@@ -169,11 +196,16 @@ export default function AuthScreen() {
           postalCode: formData.postalCode?.trim() || '',
         };
 
+        const locationData = {
+          areaId: formData.selectedArea || null,
+          departmentId: formData.selectedDepartment || null,
+        };
         const result = await signUp(
           formData.email.trim(),
           formData.password,
           formData.userType,
-          profileData
+          profileData,
+          locationData
         );
 
         if (result.error) {
@@ -366,6 +398,20 @@ export default function AuthScreen() {
         </View>
       </View>
     );
+  };
+
+  const getCategoryColor = (category) => {
+    const colors = {
+      roads: '#EF4444',
+      utilities: '#F59E0B',
+      environment: '#10B981',
+      safety: '#8B5CF6',
+      parks: '#06B6D4',
+      planning: '#8B5CF6',
+      finance: '#F59E0B',
+      administration: '#6B7280',
+    };
+    return colors[category] || '#6B7280';
   };
 
   return (
@@ -659,6 +705,110 @@ export default function AuthScreen() {
             </View>
           )}
         </View>
+          {/* Location Selection for Admin Roles */}
+          {!isLogin && (formData.userType === 'area_super_admin' || formData.userType === 'department_admin') && (
+            <View style={styles.locationSection}>
+              <Text style={styles.sectionTitle}>Assignment Location</Text>
+              <Text style={styles.sectionSubtitle}>Select your assigned area and department</Text>
+
+              {formData.userType === 'area_super_admin' && (
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>Assigned Area *</Text>
+                  {loadingLocations ? (
+                    <Text style={styles.loadingText}>Loading areas...</Text>
+                  ) : (
+                    <View style={styles.optionsContainer}>
+                      {areas.map((area) => (
+                        <TouchableOpacity
+                          key={area.id}
+                          style={[
+                            styles.optionButton,
+                            formData.selectedArea === area.id && styles.optionButtonActive,
+                          ]}
+                          onPress={() => setFormData({ ...formData, selectedArea: area.id })}
+                        >
+                          <Text
+                            style={[
+                              styles.optionText,
+                              formData.selectedArea === area.id && styles.optionTextActive,
+                            ]}
+                          >
+                            {area.name} ({area.code})
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  )}
+                </View>
+              )}
+
+              {formData.userType === 'department_admin' && (
+                <>
+                  <View style={styles.inputGroup}>
+                    <Text style={styles.inputLabel}>Assigned Area *</Text>
+                    {loadingLocations ? (
+                      <Text style={styles.loadingText}>Loading areas...</Text>
+                    ) : (
+                      <View style={styles.optionsContainer}>
+                        {areas.map((area) => (
+                          <TouchableOpacity
+                            key={area.id}
+                            style={[
+                              styles.optionButton,
+                              formData.selectedArea === area.id && styles.optionButtonActive,
+                            ]}
+                            onPress={() => setFormData({ ...formData, selectedArea: area.id })}
+                          >
+                            <Text
+                              style={[
+                                styles.optionText,
+                                formData.selectedArea === area.id && styles.optionTextActive,
+                              ]}
+                            >
+                              {area.name} ({area.code})
+                            </Text>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                    )}
+                  </View>
+
+                  <View style={styles.inputGroup}>
+                    <Text style={styles.inputLabel}>Assigned Department *</Text>
+                    {loadingLocations ? (
+                      <Text style={styles.loadingText}>Loading departments...</Text>
+                    ) : (
+                      <View style={styles.optionsContainer}>
+                        {departments.map((dept) => (
+                          <TouchableOpacity
+                            key={dept.id}
+                            style={[
+                              styles.optionButton,
+                              formData.selectedDepartment === dept.id && styles.optionButtonActive,
+                              { borderColor: getCategoryColor(dept.category) },
+                            ]}
+                            onPress={() => setFormData({ ...formData, selectedDepartment: dept.id })}
+                          >
+                            <Text
+                              style={[
+                                styles.optionText,
+                                formData.selectedDepartment === dept.id && styles.optionTextActive,
+                              ]}
+                            >
+                              {dept.name}
+                            </Text>
+                            <Text style={styles.optionSubtext}>
+                              {dept.category.charAt(0).toUpperCase() + dept.category.slice(1)}
+                            </Text>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                    )}
+                  </View>
+                </>
+              )}
+            </View>
+          )}
 
         {/* Forgot Password Modal */}
         <Modal visible={showForgotPassword} transparent animationType="slide">
@@ -965,6 +1115,45 @@ const styles = StyleSheet.create({
     color: '#6B7280',
     textAlign: 'center',
     lineHeight: 18,
+  },
+  locationSection: {
+    marginBottom: 30,
+    paddingTop: 20,
+    borderTopWidth: 1,
+    borderTopColor: '#E5E7EB',
+  },
+  loadingText: {
+    fontSize: 14,
+    color: '#6B7280',
+    textAlign: 'center',
+    padding: 16,
+  },
+  optionsContainer: {
+    gap: 8,
+  },
+  optionButton: {
+    padding: 12,
+    borderWidth: 2,
+    borderRadius: 12,
+    borderColor: '#E5E7EB',
+    backgroundColor: '#F9FAFB',
+  },
+  optionButtonActive: {
+    backgroundColor: '#F0F9FF',
+    borderColor: '#1E40AF',
+  },
+  optionText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#6B7280',
+    marginBottom: 2,
+  },
+  optionTextActive: {
+    color: '#1E40AF',
+  },
+  optionSubtext: {
+    fontSize: 12,
+    color: '#9CA3AF',
   },
   forgotPasswordButton: {
     alignSelf: 'flex-end',
